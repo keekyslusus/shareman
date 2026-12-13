@@ -110,11 +110,20 @@ public partial class SettingsViewControl : UserControl, IDisposable
     public void SaveUiToSettings()
     {
         var s = _settingsService.Settings;
+        int oldApiId = s.TelegramApiId;
+        string oldApiHash = s.TelegramApiHash ?? "";
         if (int.TryParse(TgApiIdBox.Text.Trim(), out int apiId))
         {
             s.TelegramApiId = apiId;
         }
         s.TelegramApiHash = TgApiHashBox.Text.Trim();
+
+        // A Telegram session belongs to the app credentials it was created with
+        // (the session file is encrypted with api_hash), so new credentials need a new session.
+        if (s.TelegramApiId != oldApiId || !string.Equals(s.TelegramApiHash, oldApiHash, StringComparison.Ordinal))
+        {
+            _telegramService.Logout();
+        }
         s.TelegramPhoneNumber = TgPhoneBox.Text.Trim();
 
         s.GoogleClientId = GoogleClientIdBox.Text.Trim();

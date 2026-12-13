@@ -91,7 +91,19 @@ public class TelegramClientService : IDisposable
 
         try
         {
-            var client = GetOrCreateClient();
+            Client client;
+            try
+            {
+                client = GetOrCreateClient();
+            }
+            catch (WTException ex) when (IsUnreadableSession(ex))
+            {
+                // The session file was created with another api_id/api_hash (or is corrupted)
+                // and can never be read with the current ones: start a new session.
+                DeleteSessionFile();
+                client = GetOrCreateClient();
+            }
+
             var user = await client.LoginUserIfNeeded();
             return user;
         }
@@ -269,15 +281,34 @@ public class TelegramClientService : IDisposable
         try
         {
             ResetClient();
-
-            if (File.Exists(_settingsService.TelegramSessionPath))
-            {
-                File.Delete(_settingsService.TelegramSessionPath);
-            }
+            DeleteSessionFile();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Error during logout: {ex.Message}");
+        }
+    }
+
+    // WTelegram encrypts the session file with api_hash; this is the error it raises
+    // when the file cannot be decrypted with the current one.
+    private static bool IsUnreadableSession(WTException ex) =>
+        ex.Message.StartsWith("Exception while reading session file", StringComparison.Ordinal);
+
+    private void DeleteSessionFile()
+    {
+        string path = _settingsService.TelegramSessionPath;
+        if (!File.Exists(path)) return;
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // A client that failed in its constructor may leave its session stream to the finalizer.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            File.Delete(path);
         }
     }
 
